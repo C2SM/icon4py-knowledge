@@ -530,6 +530,8 @@ registries around each test.
 
 ## 10 Dataflow
 
+**on hold**: reads the declarations that 05 to 09 add.
+
 **Problem.** What a component reads, produces and updates is in its
 declarations, and nothing prints them together: icon4py's physics processes
 carry `inputs_properties`/`outputs_properties` dicts, the dycore, diffusion,
