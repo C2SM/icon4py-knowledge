@@ -1,0 +1,3 @@
+output_variables: [air_temperature, eastward_wind]
+physics: {muphys: 1, surface: 1, tmx: 2}
+ntracer: 2
