@@ -277,6 +277,8 @@ the place mismatch line in `static_checks`.
 
 ## 04 Recipes
 
+**on hold**: a recipe owns its result through `cached_output`, and C2SM/icon4py#1510 made the caller own every buffer.
+
 **Problem.** A derived quantity is computed wherever someone needs it:
 `temperature` and `u` in `PhysicsDriver._diagnose` for physics and again in
 `Icon4pyDriver._store_output` for output (`EntryState.diagnose_from` and
