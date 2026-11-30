@@ -338,3 +338,39 @@ tags of `quantities.py` collapse to one per quantity. Counts unchanged.
 place too), plus `test_a_place_the_quantity_does_not_declare_is_refused` (a
 place and a precision) and three lines in `static_checks` (another quantity,
 another place, another precision).
+
+## 04 Recipes
+
+**Problem.** A derived quantity is computed wherever someone needs it:
+`temperature` and `u` in `PhysicsDriver._diagnose` for the physics and again in
+`DiagnosticsComputer` for the output, exner and theta_v from the temperature and
+vn from the summed u tendency in `_update_prognostics`. Each site names the
+stencil; what is derived from what is in the argument order of an `ops` call.
+A new consumer of `u` has to know the stencil's name.
+
+**Adds.** `common/recipes.py` (55 lines): `TemperatureFromThetaExner`,
+`UFromVn`, `VnTendencyFromUTendency`, and `ExnerThetaFromTemperature`, which
+updates rather than derives (its outputs are among its inputs, `output` may
+alias `input`). Each is a plain `Component`: `Input`, `Output`, `run`. There is
+no `Recipe` base, nothing reads one yet. The caller owns the outputs, as for
+every component since #1510: the physics driver runs the two diagnostics
+recipes into its `output` (the physics state) and the phy2dyn pair at the end of
+the step, the output runs the two diagnostics recipes into the driver's
+`Diagnostics`, which the physics and the output share as on icon4py's `main`.
+The drivers still decide when.
+
+`theta_v` on half levels stays inside the dycore: icon4py computes it with the
+dycore's own stencils, so there is no `ThetaVToHalfLevels` recipe and no
+relocation (09) built on it.
+
+In icon4py `ExnerThetaFromTemperature` also reads rho and the virtual
+temperature, and has an optional perturbed exner leaf on both sides that picks
+one of its two programs.
+
+**Costs.** `model_proposed` 1214 (+73): `recipes.py` 55, the physics driver
+133 (was 123), `driver_diagnostics.py` 32 (was 26). A recipe call is longer
+than the `ops` call it replaces. The u tendency sum is a bare field, so its view
+is built by keyword. Nothing checks that two consumers derive a quantity the
+same way; 05 and 09. Counts unchanged.
+
+**Checks.** As 03, plus `test_a_recipe_derives_into_the_callers_buffers`.

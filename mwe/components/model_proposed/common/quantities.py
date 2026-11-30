@@ -53,6 +53,9 @@ class TendencyOfTemperature(quantity.Tendency, standard_name="tendency_of_air_te
 class TendencyOfU(quantity.Tendency, standard_name="tendency_of_eastward_wind", units="m s-2", long_name="tendency of eastward wind"):
     type CellK = field.Field[TendencyOfU, place.CellK, field.WP]
 
+class TendencyOfVn(quantity.Tendency, units="m s-2", long_name="tendency of velocity normal to edge"):
+    type EdgeK = field.Field[TendencyOfVn, place.EdgeK, field.WP]
+
 class TendencyOfQv(quantity.Tendency, standard_name="tendency_of_specific_humidity", units="s-1", long_name="tendency of ratio of water vapor mass to total moist air parcel mass"):
     type CellK = field.Field[TendencyOfQv, place.CellK, field.WP]
 

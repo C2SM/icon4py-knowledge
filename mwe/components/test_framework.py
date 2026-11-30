@@ -163,3 +163,17 @@ def static_checks(pressure: Pressure.CellK, half: Pressure.CellKHalf, salt: Salt
     Halve().run(Halve.Input(pressure=pressure), Column(pressure=pressure, dtime=1.0))  # type: ignore[arg-type]
     Halve.Input(pressure=pressure)
     del wrong, other_place, other_precision
+
+
+def test_a_recipe_derives_into_the_callers_buffers() -> None:
+    from model_proposed.common import recipes, states
+
+    import ops
+
+    prognostics = state.allocate(states.PrognosticState, ops.SIZES, fill=lambda name, dims_: 2.0)
+    diagnostics = state.allocate(states.Diagnostics, ops.SIZES)
+    recipe = recipes.TemperatureFromThetaExner()
+    output = state.collect(recipe.Output, diagnostics)
+    assert recipe.run(state.collect(recipe.Input, prognostics), output) is output
+    assert output.temperature is diagnostics.temperature
+    assert np.all(np.asarray(diagnostics.temperature.ndarray) == 4.0)
