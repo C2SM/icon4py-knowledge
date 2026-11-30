@@ -6,6 +6,8 @@ The caller owns the output buffers, as for every component.
 
 from __future__ import annotations
 
+from typing import Annotated
+
 from model_proposed.common import component, quantities as qty, state
 import ops
 
@@ -63,7 +65,7 @@ class ExnerThetaFromTemperature(
     """
 
     class Input(state.State):
-        temperature: qty.Temperature.CellK
+        temperature: Annotated[qty.Temperature.CellK, state.derived_by(TemperatureFromThetaExner)]
         exner: qty.Exner.CellK
         theta_v: qty.ThetaV.CellK
 

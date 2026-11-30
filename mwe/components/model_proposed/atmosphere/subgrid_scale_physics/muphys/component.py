@@ -1,12 +1,14 @@
 from __future__ import annotations
 
-from model_proposed.common import component, quantities as qty, state
+from typing import Annotated
+
+from model_proposed.common import component, quantities as qty, recipes, state
 import ops
 
 
 class Muphys(component.Component["Muphys.Input", "Muphys.Output"]):
     class Input(state.State):
-        te: qty.Temperature.CellK
+        te: Annotated[qty.Temperature.CellK, state.derived_by(recipes.TemperatureFromThetaExner)]
         qv: qty.Qv.CellK
         qc: qty.Qc.CellK
 

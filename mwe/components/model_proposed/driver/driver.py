@@ -88,7 +88,7 @@ class Icon4pyDriver:
                     tracers.next,
                     simulation_current_datetime=self.model_time_variables.simulation_current_datetime,
                 ),
-                state.collect(physics_driver.PhysicsDriver.Output, prognostic_states.next, tracers.next, ds.diagnostic),
+                state.collect(physics_driver.PhysicsDriver.Output, prognostic_states.next, tracers.next),
             )
         prognostic_states.swap()
         tracers.swap()

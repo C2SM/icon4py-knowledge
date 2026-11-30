@@ -12,8 +12,28 @@ import icon4py.model.common.utils as common_utils
 
 from model_proposed.common import field, place, quantity
 
-# one `Field` leaf of a `State` class: name, quantity, place, precision and whether it is optional
-type Declaration = tuple[str, type[quantity.Quantity], type[place.Place], type[field.Precision], bool]
+
+
+@dataclasses.dataclass(frozen=True)
+class Source:
+    """Where a leaf comes from when the composer does not supply it: a recipe."""
+
+    recipe: type[Any]
+
+
+def derived_by(recipe: type[Any]) -> Source:
+    """
+    `Annotated` metadata for an `Input` leaf the composer derives with `recipe` unless supplied:
+    `te: Annotated[qty.Temperature.CellK, state.derived_by(recipes.TemperatureFromThetaExner)]`.
+    """
+    return Source(recipe)
+
+
+# one `Field` leaf of a `State` class: name, quantity, place, precision, whether it is optional,
+# and its source when it is derived
+type Declaration = tuple[
+    str, type[quantity.Quantity], type[place.Place], type[field.Precision], bool, Source | None
+]
 
 
 class InvalidDims(TypeError):
@@ -86,7 +106,7 @@ def allocate[S: State](
         return field_
 
     values: dict[str, Any] = {}
-    for name, quantity_, place_, precision, optional in _declarations(cls):  # type: ignore[arg-type]  # type objects are hashable, but typeshed's cache wrapper cannot say so
+    for name, quantity_, place_, precision, optional, _ in _declarations(cls):  # type: ignore[arg-type]  # type objects are hashable, but typeshed's cache wrapper cannot say so
         if optional and only is not None and name not in only:
             values[name] = None
             continue
@@ -126,7 +146,7 @@ def _declarations(cls: type[State]) -> Sequence[Declaration]:
     The `Field` leaves of a `State` class, in declaration order. Cached because
     `typing.get_type_hints` evaluates the annotations.
     """
-    hints = typing.get_type_hints(cls)
+    hints = typing.get_type_hints(cls, include_extras=True)
     return tuple(
         declaration
         for field_ in dataclasses.fields(cls)  # type: ignore[arg-type]
@@ -155,6 +175,10 @@ def _tags(
 
 
 def _declaration(cls: type[State], name: str, hint: Any) -> Declaration | None:
+    source = None
+    if typing.get_origin(hint) is typing.Annotated:
+        hint, *extras = typing.get_args(hint)
+        source = next((extra for extra in extras if isinstance(extra, Source)), None)
     optional = False
     if typing.get_origin(hint) in (types.UnionType, typing.Union):
         others = [arg for arg in typing.get_args(hint) if arg is not type(None)]
@@ -162,7 +186,7 @@ def _declaration(cls: type[State], name: str, hint: Any) -> Declaration | None:
             hint, optional = others[0], True
     if (tags := _tags(cls, name, hint)) is None:
         return None
-    return (name, *tags, optional)
+    return (name, *tags, optional, source)
 
 
 @functools.cache
@@ -182,6 +206,25 @@ def _pairs(
             assert tags is not None
             pairs.append((field_.name, pair, tags))
     return tuple(pairs)
+
+def sources(cls: type[State]) -> dict[str, tuple[type[quantity.Quantity], type[place.Place], Source]]:
+    """The derived leaves of a `State` class: name -> (quantity, place, source)."""
+    return {
+        name: (quantity_, place_, source)
+        for name, quantity_, place_, _, _, source in _declarations(cls)  # type: ignore[arg-type]  # type objects are hashable, but typeshed's cache wrapper cannot say so
+        if source is not None
+    }
+
+
+def keys(cls: type[State]) -> set[tuple[type[quantity.Quantity], type[place.Place]]]:
+    """The (quantity, place) of each `Field` leaf of a `State` class."""
+    return {(quantity_, place_) for _, quantity_, place_, *_ in _declarations(cls)}  # type: ignore[arg-type]  # type objects are hashable, but typeshed's cache wrapper cannot say so
+
+
+def label(quantity_: type[quantity.Quantity], place_: type[place.Place]) -> str:
+    """The quantity's name, with the place where it lives at more than one (`ThetaV@CellK`)."""
+    return quantity_.__name__ if len(quantity_.places()) == 1 else f"{quantity_.__name__}@{place_.__name__}"
+
 
 class MissingInput(KeyError):
     pass
@@ -207,7 +250,7 @@ def collect[S: State](cls: type[S], *states: State, **plain: Any) -> S:
             if all(field_.ndarray is not other.ndarray for other in buffers):
                 buffers.append(field_)
     values: dict[str, Any] = dict(plain)
-    for name, quantity_, place_, _, optional in _declarations(cls):  # type: ignore[arg-type]  # type objects are hashable, but typeshed's cache wrapper cannot say so
+    for name, quantity_, place_, _, optional, _ in _declarations(cls):  # type: ignore[arg-type]  # type objects are hashable, but typeshed's cache wrapper cannot say so
         if name in plain:
             continue
         match pool.get((quantity_, place_.dims), []):
@@ -215,15 +258,11 @@ def collect[S: State](cls: type[S], *states: State, **plain: Any) -> S:
                 values[name] = field_
             case []:
                 if not optional:
-                    raise MissingInput(f"{cls.__qualname__}.{name}: no source of {_label(quantity_, place_)}.")
+                    raise MissingInput(f"{cls.__qualname__}.{name}: no source of {label(quantity_, place_)}.")
                 values[name] = None
             case _:
                 raise AmbiguousSource(
-                    f"{cls.__qualname__}.{name}: more than one buffer of {_label(quantity_, place_)} in the pool."
+                    f"{cls.__qualname__}.{name}: more than one buffer of {label(quantity_, place_)} in the pool."
                 )
     return cls(**values)
 
-
-def _label(quantity_: type[quantity.Quantity], place_: type[place.Place]) -> str:
-    """The quantity's name, with the place where it lives at more than one (`ThetaV@CellK`)."""
-    return quantity_.__name__ if len(quantity_.places()) == 1 else f"{quantity_.__name__}@{place_.__name__}"
