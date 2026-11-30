@@ -356,6 +356,8 @@ in every row.
 
 ## 06 IO from the config
 
+**on hold**: the output on icon4py main was reworked by C2SM/icon4py#1523; to revisit after 02.
+
 **Problem.** IO declares a fixed `Input` of everything it could write and the
 config filters it: adding an output variable means editing IO's `Input`, IO
 reads seven leaves to write two, and since 05 it has `temperature` and `u`
