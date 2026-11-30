@@ -9,22 +9,39 @@ from gt4py import next as gtx
 from gt4py.next.embedded import nd_array_field
 from icon4py.model.common import type_alias as ta
 
-from model_proposed.common import quantity
+from model_proposed.common import place, quantity
+
+
+class Precision:
+    """The precision of a field: a type-level tag, `WP` or `VP`."""
+
+    def __new__(cls, *args: Any, **kwargs: Any) -> Any:
+        raise TypeError(f"Invalid use: '{cls.__name__}' is a type-level tag, not a value.")
+
+
+class WP(Precision):
+    """Working precision, `ta.wpfloat`."""
+
+
+class VP(Precision):
+    """Variable precision, `ta.vpfloat`."""
 
 
 @dataclasses.dataclass(frozen=True, eq=False, init=False, repr=False)
-class Field[Q: quantity.Quantity](nd_array_field.NdArrayField[Any, Any]):
+class Field[Q: quantity.Quantity, D: place.Place, P: Precision](nd_array_field.NdArrayField[Any, Any]):
     """
-    A gt4py field tagged by its quantity: `Field(quantity, data)` shares `data`'s buffer.
+    A gt4py field tagged by its quantity, place and precision: `Field(quantity, data)` shares
+    `data`'s buffer.
 
     It is a gt4py field itself and goes straight into a program. A field gt4py derives from it
-    (arithmetic, slicing, `astype`) is a plain gt4py field, untagged.
+    (arithmetic, slicing, `astype`) is a plain gt4py field, untagged. The place and the
+    precision are type parameters only; at run time they are the field's domain and dtype.
     """
 
     quantity: type[Q]
 
     # the plain gt4py field class of each array namespace -> its tagged subclass
-    _TAGGED: ClassVar[dict[type, type[Field[Any]]]] = {}
+    _TAGGED: ClassVar[dict[type, type[Field[Any, Any, Any]]]] = {}
     _plain: ClassVar[type[nd_array_field.NdArrayField[Any, Any]]]
 
     if typing.TYPE_CHECKING:
@@ -57,17 +74,15 @@ class Field[Q: quantity.Quantity](nd_array_field.NdArrayField[Any, Any]):
         return f"Field({self.quantity.__name__}, {self.ndarray.shape})"
 
 
-class _NumPyField[Q: quantity.Quantity](Field[Q], nd_array_field.NdArrayField[Any, Any]):
+class _NumPyField[Q: quantity.Quantity, D: place.Place, P: Precision](
+    Field[Q, D, P], nd_array_field.NdArrayField[Any, Any]
+):
     _plain = nd_array_field.NdArrayField
 
 
-def _dtype(quantity_: type[quantity.Quantity]) -> Any:
-    return ta.vpfloat if quantity_.precision == "vp" else ta.wpfloat
-
-
-# NOTE: temporary, replaced in part 03 (dims): the dims and the dtype come from the field type
-def zeros[Q: quantity.Quantity](quantity_: type[Q], sizes: Mapping[gtx.Dimension, int]) -> Field[Q]:
-    """A zero field of the quantity's dimensions and precision."""
-    domain = {dim: sizes[dim] for dim in quantity_.dims}
-    return Field(quantity_, gtx.zeros(domain, dtype=_dtype(quantity_)))
-
+def zeros[Q: quantity.Quantity, D: place.Place, P: Precision](
+    quantity_: type[Q], place_: type[D], precision: type[P], sizes: Mapping[gtx.Dimension, int]
+) -> Field[Q, D, P]:
+    """A zero field of the quantity at a place and precision."""
+    dtype = ta.vpfloat if issubclass(precision, VP) else ta.wpfloat
+    return Field(quantity_, gtx.zeros({dim: sizes[dim] for dim in place_.dims}, dtype=dtype))

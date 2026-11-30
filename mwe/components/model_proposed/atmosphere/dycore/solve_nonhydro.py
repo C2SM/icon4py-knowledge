@@ -1,32 +1,32 @@
 from __future__ import annotations
 
-from model_proposed.common import component, field, quantities as qty, state
+from model_proposed.common import component, quantities as qty, state
 import ops
 
 
 class SolveNonhydro(component.Component["SolveNonhydro.Input", "SolveNonhydro.Output"]):
     class Input(state.State):
-        rho: field.Field[qty.RhoOnCellK]
-        w: field.Field[qty.WOnCellK]
-        vn: field.Field[qty.VnOnEdgeK]
-        exner: field.Field[qty.ExnerOnCellK]
-        theta_v: field.Field[qty.ThetaVOnCellK]
+        rho: qty.Rho.CellK
+        w: qty.W.CellK
+        vn: qty.Vn.EdgeK
+        exner: qty.Exner.CellK
+        theta_v: qty.ThetaV.CellK
         dtime: float
         ndyn_substeps_var: int
         at_first_substep: bool
         at_last_substep: bool
 
     class Output(state.State):
-        rho: field.Field[qty.RhoOnCellK]
-        w: field.Field[qty.WOnCellK]
-        vn: field.Field[qty.VnOnEdgeK]
-        exner: field.Field[qty.ExnerOnCellK]
-        theta_v: field.Field[qty.ThetaVOnCellK]
-        vn_traj: field.Field[qty.TimeMeanVnOnEdgeK]
-        mass_flx_me: field.Field[qty.HorizontalMassFluxOnEdgeK]
-        normal_wind_advective_tendency_predictor: field.Field[qty.NormalWindAdvectiveTendencyOnEdgeK]
-        normal_wind_advective_tendency_corrector: field.Field[qty.NormalWindAdvectiveTendencyOnEdgeK]
-        theta_v_at_cells_on_half_levels: field.Field[qty.ThetaVOnCellKHalf]
+        rho: qty.Rho.CellK
+        w: qty.W.CellK
+        vn: qty.Vn.EdgeK
+        exner: qty.Exner.CellK
+        theta_v: qty.ThetaV.CellK
+        vn_traj: qty.TimeMeanVn.EdgeK
+        mass_flx_me: qty.HorizontalMassFlux.EdgeK
+        normal_wind_advective_tendency_predictor: qty.NormalWindAdvectiveTendency.EdgeK
+        normal_wind_advective_tendency_corrector: qty.NormalWindAdvectiveTendency.EdgeK
+        theta_v_at_cells_on_half_levels: qty.ThetaV.CellKHalf
 
     def run(self, input: Input, output: Output) -> Output:
         if input.at_first_substep:

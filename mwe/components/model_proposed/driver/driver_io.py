@@ -6,7 +6,7 @@ from model_proposed.driver import driver_diagnostics, driver_output_sources
 
 
 def output_variable_sources(
-    *, tracer_config: states.TracerConfig, physics_outputs: Mapping[str, field.Field[Any]]
+    *, tracer_config: states.TracerConfig, physics_outputs: Mapping[str, field.Field[Any, Any, Any]]
 ) -> dict[str, list[str]]:
     sources: dict[str, Collection[str]] = {
         "prognostic": driver_output_sources.PROGNOSTIC_VARIABLES,
@@ -37,7 +37,7 @@ class OutputStateAssembler:
         *,
         variables: Collection[str],
         tracer_config: states.TracerConfig,
-        physics_outputs: Mapping[str, field.Field[Any]],
+        physics_outputs: Mapping[str, field.Field[Any, Any, Any]],
     ) -> None:
         self._tracer_variables = driver_output_sources.tracer_variables(tracer_config)
         self._physics_outputs = physics_outputs
@@ -54,9 +54,9 @@ class OutputStateAssembler:
         prognostic_state: states.PrognosticState,
         tracer_state: states.TracerState,
         diagnostic_state: states.Diagnostics,
-    ) -> dict[str, field.Field[Any]]:
+    ) -> dict[str, field.Field[Any, Any, Any]]:
         requested = set(variables)
-        state_: dict[str, field.Field[Any]] = {}
+        state_: dict[str, field.Field[Any, Any, Any]] = {}
         prognostics = driver_output_sources.by_standard_name(prognostic_state)
         state_.update({name: f for name, f in prognostics.items() if name in requested})
         tracers = driver_output_sources.by_standard_name(tracer_state)

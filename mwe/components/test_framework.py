@@ -7,43 +7,46 @@ import pytest
 from gt4py.next.embedded import nd_array_field
 from icon4py.model.common import dimension as dims
 
-from model_proposed.common import component, field, quantity, state
+from model_proposed.common import component, field, place, quantity, state
 
 SIZES = {dims.CellDim: 3, dims.KDim: 2}
 
 
-class Pressure(quantity.Quantity, dims=(dims.CellDim, dims.KDim), standard_name="air_pressure", units="Pa"): ...
+class Pressure(quantity.Quantity, standard_name="air_pressure", units="Pa"):
+    type CellK = field.Field[Pressure, place.CellK, field.WP]
+    type CellKHalf = field.Field[Pressure, place.CellKHalf, field.VP]
 
 
-class Salt(quantity.Quantity, dims=(dims.CellDim,), units="1"): ...
+class Salt(quantity.Quantity, units="1"):
+    type Cell = field.Field[Salt, place.Cell, field.WP]
 
 
-class TendencyOfPressure(quantity.Tendency, dims=(dims.CellDim, dims.KDim), units="Pa s-1"): ...
+class TendencyOfPressure(quantity.Tendency, units="Pa s-1"):
+    type CellK = field.Field[TendencyOfPressure, place.CellK, field.WP]
 
 
 class Column(state.State):
-    pressure: field.Field[Pressure]
-    salt: field.Field[Salt] | None = None
+    pressure: Pressure.CellK
+    salt: Salt.Cell | None = None
     dtime: float
 
 
 class Halve(component.Component["Halve.Input", "Halve.Output"]):
     class Input(state.State):
-        pressure: field.Field[Pressure]
+        pressure: Pressure.CellK
 
     class Output(state.State):
-        pressure: field.Field[Pressure]
+        pressure: Pressure.CellK
 
     def run(self, input: Input, output: Output) -> Output:
         output.pressure.ndarray[...] = 0.5 * input.pressure.ndarray  # type: ignore[index]  # NDArrayObject declares no __setitem__
         return output
 
 
-def test_quantity_is_a_tag_with_metadata() -> None:
-    assert Pressure.dims == (dims.CellDim, dims.KDim)
+def test_quantity_is_a_tag_with_metadata_and_places() -> None:
     assert Pressure.standard_name == "air_pressure"
     assert Pressure.units == "Pa"
-    assert Pressure.precision == "wp"
+    assert Pressure.places() == {place.CellK: field.WP, place.CellKHalf: field.VP}
     assert Salt.standard_name is None
     assert issubclass(TendencyOfPressure, quantity.Tendency)
     with pytest.raises(TypeError):
@@ -52,7 +55,7 @@ def test_quantity_is_a_tag_with_metadata() -> None:
 
 def test_field_is_a_gt4py_field_tagged_by_its_quantity() -> None:
     plain = gtx.zeros({dims.CellDim: 3, dims.KDim: 2})
-    p = field.Field(Pressure, plain)
+    p: Pressure.CellK = field.Field(Pressure, plain)
     assert isinstance(p, nd_array_field.NdArrayField)
     assert p.quantity is Pressure
     assert p.ndarray is plain.ndarray
@@ -61,13 +64,13 @@ def test_field_is_a_gt4py_field_tagged_by_its_quantity() -> None:
 
 def test_state_lists_its_field_leaves_only() -> None:
     assert state.leaf_quantities(Column) == {"pressure": Pressure, "salt": Salt}
-    column = Column(pressure=field.zeros(Pressure, SIZES), dtime=1.0)
+    column = Column(pressure=field.zeros(Pressure, place.CellK, field.WP, SIZES), dtime=1.0)
     assert list(state.fields(column)) == ["pressure"]
     with pytest.raises(dataclasses.FrozenInstanceError):
         column.dtime = 2.0  # type: ignore[misc]
 
 
-def test_allocate_follows_the_declared_dims() -> None:
+def test_allocate_follows_the_declared_place() -> None:
     column = state.allocate(Column, SIZES, fill=lambda name, dims_: float(len(name)), dtime=1.0)
     assert column.pressure.ndarray.shape == (3, 2)
     assert column.salt is not None and np.all(np.asarray(column.salt.ndarray) == 4.0)
@@ -84,7 +87,7 @@ def test_copy_writes_the_matching_leaves_and_refuses_the_others() -> None:
 
 
 def test_component_writes_where_the_caller_says() -> None:
-    pressure = field.zeros(Pressure, SIZES)
+    pressure = field.zeros(Pressure, place.CellK, field.WP, SIZES)
     pressure.ndarray[...] = 8.0  # type: ignore[index]  # NDArrayObject declares no __setitem__
     given = state.allocate(Halve.Output, SIZES)
     assert Halve().run(Halve.Input(pressure=pressure), given) is given
@@ -92,7 +95,7 @@ def test_component_writes_where_the_caller_says() -> None:
 
 
 def test_copy_to_output_skips_a_shared_buffer() -> None:
-    pressure = field.zeros(Pressure, SIZES)
+    pressure = field.zeros(Pressure, place.CellK, field.WP, SIZES)
     pressure.ndarray[...] = 3.0  # type: ignore[index]  # NDArrayObject declares no __setitem__
     distinct = state.allocate(Halve.Output, SIZES)
     component.copy_to_output(Halve.Input(pressure=pressure), distinct)
@@ -102,7 +105,7 @@ def test_copy_to_output_skips_a_shared_buffer() -> None:
 
 def test_allocate_makes_one_field_per_pair_member() -> None:
     class Paired(state.State):
-        tendency: common_utils.PredictorCorrectorPair[field.Field[TendencyOfPressure]]
+        tendency: common_utils.PredictorCorrectorPair[TendencyOfPressure.CellK]
 
     paired = state.allocate(Paired, SIZES)
     assert paired.tendency.predictor.quantity is TendencyOfPressure
@@ -110,15 +113,27 @@ def test_allocate_makes_one_field_per_pair_member() -> None:
     assert state.fields(paired) == {}
 
 
-def test_collect_picks_leaves_by_quantity() -> None:
-    pressure, salt = field.zeros(Pressure, SIZES), field.zeros(Salt, SIZES)
+def test_a_place_the_quantity_does_not_declare_is_refused() -> None:
+    with pytest.raises(state.InvalidDims):
+
+        class AtEdges(state.State):
+            pressure: field.Field[Pressure, place.EdgeK, field.WP]
+
+    with pytest.raises(state.InvalidDims):
+
+        class InVp(state.State):
+            pressure: field.Field[Pressure, place.CellK, field.VP]
+
+
+def test_collect_picks_leaves_by_quantity_and_place() -> None:
+    pressure, salt = field.zeros(Pressure, place.CellK, field.WP, SIZES), field.zeros(Salt, place.Cell, field.WP, SIZES)
     column = Column(pressure=pressure, salt=salt, dtime=1.0)
     halve_input = Halve.Input(pressure=pressure)
     # from two states, the same buffer twice
     collected = state.collect(Column, halve_input, column, dtime=2.0)
     assert collected.pressure is pressure and collected.salt is salt and collected.dtime == 2.0
     # a keyword wins over the pool
-    other = field.zeros(Pressure, SIZES)
+    other = field.zeros(Pressure, place.CellK, field.WP, SIZES)
     assert state.collect(Halve.Input, column, pressure=other).pressure is other
     # an optional leaf without a source is None, a None leaf is not a source
     assert state.collect(Column, halve_input, dtime=1.0).salt is None
@@ -128,13 +143,23 @@ def test_collect_picks_leaves_by_quantity() -> None:
     with pytest.raises(state.AmbiguousSource):
         state.collect(Halve.Input, column, Halve.Input(pressure=other))
 
+    class HalfLevels(state.State):
+        pressure: Pressure.CellKHalf
+
+    # the same quantity at another place is another source
+    half = field.zeros(Pressure, place.CellKHalf, field.VP, {**SIZES, dims.KHalfDim: 3})
+    assert state.collect(HalfLevels, column, HalfLevels(pressure=half)).pressure is half
+
 
 # what mypy checks: a quantity mismatch is a type error. Each
 # ignore below is required (strict mode reports an unused one), so the suite
 # type-checking is the test.
-def static_checks(pressure: field.Field[Pressure], salt: field.Field[Salt]) -> None:
-    wrong: field.Field[Pressure] = salt  # type: ignore[assignment]
+def static_checks(pressure: Pressure.CellK, half: Pressure.CellKHalf, salt: Salt.Cell) -> None:
+    wrong: Pressure.CellK = salt  # type: ignore[assignment]
+    wrong = half  # type: ignore[assignment]
+    other_place: field.Field[Pressure, place.CellKHalf, field.WP] = pressure  # type: ignore[assignment]
+    other_precision: field.Field[Pressure, place.CellK, field.VP] = pressure  # type: ignore[assignment]
     Halve.Input(pressure=salt)  # type: ignore[arg-type]
     Halve().run(Halve.Input(pressure=pressure), Column(pressure=pressure, dtime=1.0))  # type: ignore[arg-type]
     Halve.Input(pressure=pressure)
-    del wrong
+    del wrong, other_place, other_precision

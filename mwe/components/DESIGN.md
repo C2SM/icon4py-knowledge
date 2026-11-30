@@ -257,3 +257,84 @@ conventions" question (dataclass bundles or keyword fields), not this part's.
 **Checks.** As 01, plus `test_collect_picks_leaves_by_quantity` (pick from two
 states, the same buffer twice, keyword wins, an optional leaf without a source,
 a `None` leaf not being a source, `MissingInput`, `AmbiguousSource`).
+
+## 03 Dims
+
+Our proposal; the decisions marked open are for msimberg, who owns this part.
+
+**Problem.** A quantity tag also fixes the place on the grid and the
+precision. `ThetaVOnCellK` and `ThetaVOnCellKHalf` are two unrelated
+quantities: the CF name and units are written twice or left off one, and a
+tendency or a time mean would exist per place. The place and the precision are
+checked nowhere: to mypy gt4py's `CellKField` and `CellKHalfField` are one type,
+and `wpfloat` and `vpfloat` are both `float64` (`type_alias.py`), so
+`fa.EdgeKField[vpfloat]` accepts a `CellKField[wpfloat]` (checked with
+`mypy --strict` against icon4py's own aliases). Precision is not even a
+property of the quantity: on icon4py's `main` `VnOnEdgeK` is `wp` and
+`VnOnEdgeKHalf` is `vp`.
+
+**Adds.** Two more kinds of type-level tag next to `Quantity`: `Place`
+(`place.py`), with the gt4py dimensions of a field there (`Cell`, `CellK`,
+`CellKHalf`, `Edge`, `EdgeK`, `EdgeKHalf`), and `Precision` (`field.WP`,
+`field.VP`). `Field[Q, D, P]` takes all three. A quantity is one tag with its
+metadata, and declares the places it lives at, with the precision at each, as
+nested aliases:
+
+```python
+class Vn(quantity.Quantity, standard_name="normal_velocity", units="m s-1"):
+    type EdgeK = field.Field[Vn, place.EdgeK, field.WP]
+    type EdgeKHalf = field.Field[Vn, place.EdgeKHalf, field.VP]
+```
+
+A leaf is `vn: qty.Vn.EdgeK`. `Quantity` loses `dims` and `precision`;
+`Quantity.places()` reads the aliases back. A place or a precision the quantity
+does not declare is refused where the `State` class is defined
+(`InvalidDims`; to mypy `field.Field[Vn, place.CellK, field.WP]` is a valid
+type). A place or precision mismatch between two declared fields is a type
+error (`static_checks`), which gt4py cannot give. `zeros(quantity, place,
+precision, sizes)`. `collect` keys its pool by `(quantity, dims)`, the dims
+read off the field's domain, and names a leaf by its quantity, with the place
+appended where the quantity lives at more than one (`ThetaV@CellK`).
+
+At run time the place and the precision are the field's domain and dtype;
+`Field(quantity, data)` keeps its two arguments, so icon4py's construction
+sites change only in the quantity they name.
+
+Alternatives, all open:
+
+- Plain annotations, `theta_v: field.Field[qty.ThetaV, place.CellK, field.WP]`
+  with no aliases: no declaration of where a quantity lives, so nothing to
+  refuse an invalid place, and every leaf spells three tags. We prefer the
+  aliases: the alias line is the declaration, and a leaf stays short.
+- The gt4py dtype as the parameter, `Field[Q, D, T]`, as icon4py's NOTE in
+  `quantity.py` has it: no static gain, since `wpfloat` and `vpfloat` are one
+  type to mypy. The phantom `WP`/`VP` keeps the two apart and maps to the
+  dtype at allocation.
+- Precision kept on the quantity: wrong for `Vn` above.
+- gt4py's `Dims[...]` as `D`, so that `Field[Q, D, P]` is also a
+  `gtx.Field[Dims[...], T]` to mypy: it adds no check (the probe above), and
+  `Field` already passes wherever a gt4py field is expected, since it subclasses
+  `NdArrayField`. Not pursued.
+
+Open beyond these: `Field(quantity, data)` trusts the annotation, nothing
+checks the domain and dtype of `data` against `D` and `P` at run time; a check
+in `zeros`/`allocate` is free, one in `Field.__init__` costs every
+construction. Whether `Place` should be named `Dims`, as the pitch and this
+part's title have it. If a quantity may live at one place in two precisions, the
+keys of `collect` and of 05's derivations must include the precision, and
+`Field` must carry `P` at run time: in double precision `wpfloat` and `vpfloat`
+are one dtype, so the field's dtype cannot tell them apart.
+
+**Costs.** Framework 334 lines (+52). `model_proposed` 1141 (+62).
+`quantities.py` 42 (was 34): a tag is a class line plus an alias line per
+place. `Field` takes three arguments, hidden behind the alias at every leaf.
+`places()` reads the class body; nothing else is automated. In icon4py the 105
+tags of `quantities.py` collapse to one per quantity. Counts unchanged.
+
+**Checks.** As 02, with three tests renamed for the place
+(`test_quantity_is_a_tag_with_metadata_and_places`,
+`test_allocate_follows_the_declared_place`,
+`test_collect_picks_leaves_by_quantity_and_place`, the last now picking by
+place too), plus `test_a_place_the_quantity_does_not_declare_is_refused` (a
+place and a precision) and three lines in `static_checks` (another quantity,
+another place, another precision).
