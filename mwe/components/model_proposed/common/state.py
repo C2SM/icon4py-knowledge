@@ -150,3 +150,44 @@ def _pairs(
             (quantity_,) = typing.get_args(member)
             pairs.append((field_.name, pair, quantity_))
     return tuple(pairs)
+
+
+class MissingInput(KeyError):
+    pass
+
+
+class AmbiguousSource(ValueError):
+    pass
+
+
+def collect[S: State](cls: type[S], *states: State, **plain: Any) -> S:
+    """
+    A `cls` whose `Field` leaves are picked from `states` by quantity, never computed.
+
+    A leaf given by keyword wins over the pool; the plain leaves are given by keyword. A None
+    leaf of a state is not a source. A quantity with two different buffers in the pool is
+    `AmbiguousSource` when a leaf asks for it (the same buffer twice is fine). A required
+    leaf without a source is `MissingInput`; an optional one is None.
+    """
+    pool: dict[type[quantity.Quantity], list[field.Field[Any]]] = {}
+    for some_state in states:
+        for field_ in fields(some_state).values():
+            buffers = pool.setdefault(field_.quantity, [])
+            if all(field_.ndarray is not other.ndarray for other in buffers):
+                buffers.append(field_)
+    values: dict[str, Any] = dict(plain)
+    for name, quantity_, optional in _declarations(cls):  # type: ignore[arg-type]  # type objects are hashable, but typeshed's cache wrapper cannot say so
+        if name in plain:
+            continue
+        match pool.get(quantity_, []):
+            case [field_]:
+                values[name] = field_
+            case []:
+                if not optional:
+                    raise MissingInput(f"{cls.__qualname__}.{name}: no source of {quantity_.__name__}.")
+                values[name] = None
+            case _:
+                raise AmbiguousSource(
+                    f"{cls.__qualname__}.{name}: more than one buffer of {quantity_.__name__} in the pool."
+                )
+    return cls(**values)

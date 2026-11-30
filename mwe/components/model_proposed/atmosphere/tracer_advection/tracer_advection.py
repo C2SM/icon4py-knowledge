@@ -8,7 +8,7 @@ class Advection(component.Component["Advection.Input", "Advection.Output"]):
     class Input(state.State):
         qv: field.Field[qty.QvOnCellK] | None = None
         qc: field.Field[qty.QcOnCellK] | None = None
-        vn_traj: field.Field[qty.VnOnEdgeK]
+        vn_traj: field.Field[qty.TimeMeanVnOnEdgeK]
         mass_flx_me: field.Field[qty.HorizontalMassFluxOnEdgeK]
         dtime: float
 

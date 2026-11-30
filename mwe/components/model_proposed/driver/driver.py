@@ -1,7 +1,6 @@
 import datetime
 
 import icon4py.model.common.utils as common_utils
-from icon4py.model.common import type_alias as ta
 
 from model_proposed.atmosphere.diffusion import diffusion
 from model_proposed.atmosphere.dycore import solve_nonhydro as solve_nh
@@ -69,12 +68,28 @@ class Icon4pyDriver:
     def _integrate_one_time_step(self, ds: driver_states.DriverStates) -> None:
         prognostic_states, tracers = ds.prognostics, ds.tracers
         self._do_dyn_substepping(ds.dycore_diagnostics, prognostic_states, ds.prep_advection_prognostic)
+        dtime = self.model_time_variables.dtime_in_seconds
+        # diffusion and the physics work in place: both views are over the same states
         self.granules.diffusion.run(
-            *self._diffusion_views(prognostic_states.next, self.model_time_variables.dtime_in_seconds)
+            state.collect(diffusion.Diffusion.Input, prognostic_states.next, dtime=dtime),
+            state.collect(diffusion.Diffusion.Output, prognostic_states.next),
         )
-        self.granules.tracer_advection.run(*self._advection_views(tracers, ds.prep_advection_prognostic))
+        self.granules.tracer_advection.run(
+            state.collect(
+                tracer_advection.Advection.Input, tracers.current, ds.prep_advection_prognostic, dtime=dtime
+            ),
+            state.collect(tracer_advection.Advection.Output, tracers.next),
+        )
         if self.granules.physics is not None:
-            self.granules.physics.run(*self._physics_views(prognostic_states.next, tracers.next, ds.diagnostic))
+            self.granules.physics.run(
+                state.collect(
+                    physics_driver.PhysicsDriver.Input,
+                    prognostic_states.next,
+                    tracers.next,
+                    simulation_current_datetime=self.model_time_variables.simulation_current_datetime,
+                ),
+                state.collect(physics_driver.PhysicsDriver.Output, prognostic_states.next, tracers.next, ds.diagnostic),
+            )
         prognostic_states.swap()
         tracers.swap()
 
@@ -83,44 +98,6 @@ class Icon4pyDriver:
     ) -> None:
         if not at_first_substep:
             dycore_diagnostics.normal_wind_advective_tendency.swap()
-
-    # NOTE: temporary, replaced in part 02 (collect): the view is collected by quantity
-    # instead of spelled out by keyword.
-    def _dycore_input(
-        self, prognostics_now: states.PrognosticState, *, at_first_substep: bool, at_last_substep: bool
-    ) -> solve_nh.SolveNonhydro.Input:
-        return solve_nh.SolveNonhydro.Input(
-            rho=prognostics_now.rho,
-            w=prognostics_now.w,
-            vn=prognostics_now.vn,
-            exner=prognostics_now.exner,
-            theta_v=prognostics_now.theta_v,
-            dtime=self.model_time_variables.substep_timestep,
-            ndyn_substeps_var=self.model_time_variables.ndyn_substeps_var,
-            at_first_substep=at_first_substep,
-            at_last_substep=at_last_substep,
-        )
-
-    # NOTE: temporary, replaced in part 02 (collect): the view is collected by quantity
-    # instead of spelled out by keyword.
-    def _dycore_output(
-        self,
-        prognostics_next: states.PrognosticState,
-        prep_adv: states.PrepAdvection,
-        dycore_diagnostics: states.DycoreDiagnostics,
-    ) -> solve_nh.SolveNonhydro.Output:
-        return solve_nh.SolveNonhydro.Output(
-            rho=prognostics_next.rho,
-            w=prognostics_next.w,
-            vn=prognostics_next.vn,
-            exner=prognostics_next.exner,
-            theta_v=prognostics_next.theta_v,
-            vn_traj=prep_adv.vn_traj,
-            mass_flx_me=prep_adv.mass_flx_me,
-            normal_wind_advective_tendency_predictor=dycore_diagnostics.normal_wind_advective_tendency.predictor,
-            normal_wind_advective_tendency_corrector=dycore_diagnostics.normal_wind_advective_tendency.corrector,
-            theta_v_at_cells_on_half_levels=dycore_diagnostics.theta_v_at_cells_on_half_levels,
-        )
 
     def _do_dyn_substepping(
         self,
@@ -132,79 +109,28 @@ class Icon4pyDriver:
             self._update_time_levels_for_velocity_tendencies(
                 dycore_diagnostics, at_first_substep=self._is_first_substep(dyn_substep)
             )
+            pair = dycore_diagnostics.normal_wind_advective_tendency
             self.granules.solve_nonhydro.run(
-                self._dycore_input(
+                state.collect(
+                    solve_nh.SolveNonhydro.Input,
                     prognostic_states.current,
+                    dtime=self.model_time_variables.substep_timestep,
+                    ndyn_substeps_var=self.model_time_variables.ndyn_substeps_var,
                     at_first_substep=self._is_first_substep(dyn_substep),
                     at_last_substep=self._is_last_substep(dyn_substep),
                 ),
-                output=self._dycore_output(prognostic_states.next, prep_adv, dycore_diagnostics),
+                # the two members of the pair are one quantity, so they are given by keyword
+                output=state.collect(
+                    solve_nh.SolveNonhydro.Output,
+                    prognostic_states.next,
+                    prep_adv,
+                    dycore_diagnostics,
+                    normal_wind_advective_tendency_predictor=pair.predictor,
+                    normal_wind_advective_tendency_corrector=pair.corrector,
+                ),
             )
             if not self._is_last_substep(dyn_substep):
                 prognostic_states.swap()
-
-    # NOTE: temporary, replaced in part 02 (collect): the views are collected by quantity
-    # instead of spelled out by keyword.
-    def _diffusion_views(
-        self, prognostic_state: states.PrognosticState, dtime: ta.wpfloat
-    ) -> tuple[diffusion.Diffusion.Input, diffusion.Diffusion.Output]:
-        """The diffusion's views: the prognostics are diffused in place, so both sides share them."""
-        vn, theta_v = prognostic_state.vn, prognostic_state.theta_v
-        return (
-            diffusion.Diffusion.Input(vn=vn, theta_v=theta_v, dtime=dtime),
-            diffusion.Diffusion.Output(vn=vn, theta_v=theta_v),
-        )
-
-    # NOTE: temporary, replaced in part 02 (collect): the views are collected by quantity
-    # instead of spelled out by keyword.
-    def _advection_views(
-        self, tracers: common_utils.TimeStepPair[states.TracerState], prep_adv: states.PrepAdvection
-    ) -> tuple[tracer_advection.Advection.Input, tracer_advection.Advection.Output]:
-        """The advection's views: the tracers at `current` in, at `next` out, with the fluxes."""
-        now, next_ = tracers.current, tracers.next
-        return (
-            tracer_advection.Advection.Input(
-                qv=now.qv,
-                qc=now.qc,
-                vn_traj=prep_adv.vn_traj,
-                mass_flx_me=prep_adv.mass_flx_me,
-                dtime=self.model_time_variables.dtime_in_seconds,
-            ),
-            tracer_advection.Advection.Output(qv=next_.qv, qc=next_.qc),
-        )
-
-    # NOTE: temporary, replaced in part 02 (collect): the views are collected by quantity
-    # instead of spelled out by keyword.
-    def _physics_views(
-        self,
-        prognostic_state: states.PrognosticState,
-        tracer_state: states.TracerState,
-        diagnostic_state: states.Diagnostics,
-    ) -> tuple[physics_driver.PhysicsDriver.Input, physics_driver.PhysicsDriver.Output]:
-        """
-        The physics' views: the tendencies are applied in place, so both sides share the
-        states. The physics diagnoses into the diagnostics the output also writes.
-        """
-        return (
-            physics_driver.PhysicsDriver.Input(
-                vn=prognostic_state.vn,
-                exner=prognostic_state.exner,
-                theta_v=prognostic_state.theta_v,
-                rho=prognostic_state.rho,
-                qv=tracer_state.qv,
-                qc=tracer_state.qc,
-                simulation_current_datetime=self.model_time_variables.simulation_current_datetime,
-            ),
-            physics_driver.PhysicsDriver.Output(
-                vn=prognostic_state.vn,
-                exner=prognostic_state.exner,
-                theta_v=prognostic_state.theta_v,
-                qv=tracer_state.qv,
-                qc=tracer_state.qc,
-                temperature=diagnostic_state.temperature,
-                u=diagnostic_state.u,
-            ),
-        )
 
 
 def _initial(name: str, dims: tuple[object, ...]) -> ops.Array:

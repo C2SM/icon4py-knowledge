@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from model_proposed.atmosphere.subgrid_scale_physics.physics_driver import physics_state
 from model_proposed.common import component, field, quantities as qty, state
 import ops
 
@@ -29,18 +28,3 @@ class Tmx(component.Component["Tmx.Input", "Tmx.Output"]):
         )
         return output
 
-
-# NOTE: temporary, replaced in part 02 (collect): `collect(Tmx.Input, ...)`,
-# by quantity, instead of by hand.
-def collect_input(state: physics_state.PhysicsState) -> Tmx.Input:
-    """
-    The tmx input from the physics state (no copies).
-
-    The surface flux is the surface process's output: without it the physics state cannot feed tmx.
-    """
-    return Tmx.Input(
-        temperature=state.temperature,
-        u=state.u,
-        qv=state.qv,
-        sensible_heat_flux=field.require(state.sensible_heat_flux, "sensible_heat_flux"),
-    )
