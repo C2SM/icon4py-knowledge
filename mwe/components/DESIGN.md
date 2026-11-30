@@ -420,6 +420,8 @@ in `static_checks`.
 
 ## 08 Updates declared on the process
 
+**on hold**: designed for the parallel update, and the physics on icon4py main is sequential (C2SM/icon4py#1526).
+
 **Problem.** A process emits tendencies and the composer knows what to do with
 them: `_apply` says by hand that the qv sum lands on qv, that the temperature
 sum lands on the derived temperature and is followed by the exner/theta_v
