@@ -2,9 +2,8 @@ import pytest
 
 import run
 
-# temperature and u are computed by the physics on every physics step and by the output
-# for every output step that asks for them (the initial state too); theta_v on half levels
-# once per substep. Part 01 changes none of this.
+# model_current computes temperature and u on every physics step and for every output step
+# that asks for them (the initial state too); theta_v on half levels once per substep.
 EXPECTED_CALLS = {
     "example": (9, 9, 8),
     "no_muphys": (9, 9, 8),
@@ -13,7 +12,9 @@ EXPECTED_CALLS = {
     "prognostics": (4, 4, 8),
     "dry": (0, 0, 8),
 }
-EXPECTED_PROPOSED_CALLS = EXPECTED_CALLS
+# model_proposed derives u for the physics only when a configured process reads it (tmx);
+# temperature on every physics step, phy2dyn reads it
+EXPECTED_PROPOSED_CALLS = EXPECTED_CALLS | {"prognostics": (4, 0, 8)}
 
 
 def _counts(calls: dict[str, int]) -> tuple[int, ...]:

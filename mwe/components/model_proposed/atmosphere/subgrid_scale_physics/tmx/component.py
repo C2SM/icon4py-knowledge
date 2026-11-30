@@ -1,13 +1,15 @@
 from __future__ import annotations
 
-from model_proposed.common import component, quantities as qty, state
+from typing import Annotated
+
+from model_proposed.common import component, quantities as qty, recipes, state
 import ops
 
 
 class Tmx(component.Component["Tmx.Input", "Tmx.Output"]):
     class Input(state.State):
-        temperature: qty.Temperature.CellK
-        u: qty.U.CellK
+        temperature: Annotated[qty.Temperature.CellK, state.derived_by(recipes.TemperatureFromThetaExner)]
+        u: Annotated[qty.U.CellK, state.derived_by(recipes.UFromVn)]
         qv: qty.Qv.CellK
         sensible_heat_flux: qty.SensibleHeatFlux.Cell
 

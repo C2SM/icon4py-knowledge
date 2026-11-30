@@ -1,4 +1,5 @@
 import dataclasses
+from typing import Annotated
 
 import gt4py.next as gtx
 import icon4py.model.common.utils as common_utils
@@ -7,7 +8,7 @@ import pytest
 from gt4py.next.embedded import nd_array_field
 from icon4py.model.common import dimension as dims
 
-from model_proposed.common import component, field, place, quantity, state
+from model_proposed.common import component, derivation, field, place, quantity, state
 
 SIZES = {dims.CellDim: 3, dims.KDim: 2}
 
@@ -177,3 +178,112 @@ def test_a_recipe_derives_into_the_callers_buffers() -> None:
     assert recipe.run(state.collect(recipe.Input, prognostics), output) is output
     assert output.temperature is diagnostics.temperature
     assert np.all(np.asarray(diagnostics.temperature.ndarray) == 4.0)
+
+
+class Density(quantity.Quantity, units="kg m-3"):
+    type CellK = field.Field[Density, place.CellK, field.WP]
+
+
+class PressureFromDensity(component.Component["PressureFromDensity.Input", "PressureFromDensity.Output"]):
+    class Input(state.State):
+        density: Density.CellK
+
+    class Output(state.State):
+        pressure: Pressure.CellK
+
+    def run(self, input: Input, output: Output) -> Output:
+        output.pressure.ndarray[...] = 2.0 * input.density.ndarray  # type: ignore[index]  # NDArrayObject declares no __setitem__
+        return output
+
+
+class PressureFromDensityAgain(PressureFromDensity): ...
+
+
+class HalveDerived(component.Component["HalveDerived.Input", "HalveDerived.Output"]):
+    class Input(state.State):
+        pressure: Annotated[Pressure.CellK, state.derived_by(PressureFromDensity)]
+
+    class Output(state.State):
+        pressure: Pressure.CellK
+
+    def run(self, input: Input, output: Output) -> Output:
+        output.pressure.ndarray[...] = 0.5 * input.pressure.ndarray  # type: ignore[index]  # NDArrayObject declares no __setitem__
+        return output
+
+
+class ReadsAnother(component.Component["ReadsAnother.Input", state.Empty]):
+    class Input(state.State):
+        pressure: Annotated[Pressure.CellK, state.derived_by(PressureFromDensityAgain)]
+
+    Output = state.Empty
+
+    def run(self, input: Input, output: state.Empty) -> state.Empty:
+        return output
+
+
+class ReadsWrong(component.Component["ReadsWrong.Input", state.Empty]):
+    class Input(state.State):
+        salt: Annotated[Salt.Cell, state.derived_by(PressureFromDensity)]
+
+    Output = state.Empty
+
+    def run(self, input: Input, output: state.Empty) -> state.Empty:
+        return output
+
+
+def test_derived_by_is_annotated_metadata_on_the_declaration() -> None:
+    ((quantity_, place_, source),) = state.sources(HalveDerived.Input).values()
+    assert (quantity_, place_, source.recipe) == (Pressure, place.CellK, PressureFromDensity)
+    with pytest.raises(TypeError):
+        HalveDerived.Input()  # type: ignore[call-arg]
+
+
+def test_resolve_allocates_the_providers_and_provide_runs_them() -> None:
+    resolution = derivation.resolve([HalveDerived()], SIZES)
+    assert [type(p) for p in resolution.providers] == [PressureFromDensity]
+
+    class Densities(state.State):
+        density: Density.CellK
+
+    densities = state.allocate(Densities, SIZES, fill=lambda name, dims_: 3.0)
+    output = state.allocate(HalveDerived.Output, SIZES)
+    HalveDerived().run(state.collect(HalveDerived.Input, *resolution.provide(densities)), output)
+    assert np.all(np.asarray(output.pressure.ndarray) == 3.0)
+
+
+def test_resolve_refuses_an_inconsistent_derivation() -> None:
+    with pytest.raises(derivation.InconsistentDerivation, match="couples its processes sequentially"):
+        derivation.resolve(
+            [HalveDerived(), ReadsAnother()], SIZES, coupling="the physics couples its processes sequentially"
+        )
+    with pytest.raises(derivation.InconsistentDerivation, match="does not produce"):
+        derivation.resolve([ReadsWrong()], SIZES)
+
+
+class DensityFromPressure(component.Component["DensityFromPressure.Input", "DensityFromPressure.Output"]):
+    class Input(state.State):
+        pressure: "Annotated[Pressure.CellK, state.derived_by(PressureFromDerivedDensity)]"
+
+    class Output(state.State):
+        density: Density.CellK
+
+    def run(self, input: Input, output: Output) -> Output:
+        return output
+
+
+class PressureFromDerivedDensity(
+    component.Component["PressureFromDerivedDensity.Input", "PressureFromDerivedDensity.Output"]
+):
+    class Input(state.State):
+        density: Annotated[Density.CellK, state.derived_by(DensityFromPressure)]
+
+    class Output(state.State):
+        pressure: Pressure.CellK
+
+    def run(self, input: Input, output: Output) -> Output:
+        return output
+
+
+def test_resolve_refuses_a_cycle() -> None:
+    with pytest.raises(derivation.InconsistentDerivation, match="cycle"):
+        derivation.resolve([PressureFromDerivedDensity()], SIZES)

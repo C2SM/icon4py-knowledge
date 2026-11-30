@@ -7,7 +7,7 @@ from typing import Any
 import gt4py.next as gtx
 
 from model_proposed.atmosphere.subgrid_scale_physics.physics_driver import physics_process, physics_state
-from model_proposed.common import component, field, quantities as qty, quantity, recipes, state
+from model_proposed.common import component, derivation, field, quantities as qty, quantity, recipes, state
 import ops
 
 
@@ -36,8 +36,6 @@ class PhysicsDriver(component.Component["PhysicsDriver.Input", "PhysicsDriver.Ou
         theta_v: qty.ThetaV.CellK
         qv: qty.Qv.CellK | None = None
         qc: qty.Qc.CellK | None = None
-        temperature: qty.Temperature.CellK
-        u: qty.U.CellK
 
     def __init__(
         self,
@@ -55,17 +53,28 @@ class PhysicsDriver(component.Component["PhysicsDriver.Input", "PhysicsDriver.Ou
             process.sources = tuple(o for p, o in self._process_outputs.items() if p is not process)
         # NOTE: temporary, replaced in parts 07 (tendencies) and 08 (updates)
         self.accumulators: dict[type[quantity.Quantity], field.Field[Any, Any, Any]] = {}
-        self._temperature_from_theta_exner = recipes.TemperatureFromThetaExner()
-        self._u_from_vn = recipes.UFromVn()
         self._exner_theta_from_temperature = recipes.ExnerThetaFromTemperature()
+        # the recipes the processes and phy2dyn name, run once per step at entry (dyn2phy)
+        self._resolution = derivation.resolve(
+            [*(process.component for process in processes), self._exner_theta_from_temperature],
+            sizes,
+            coupling="the physics couples its processes sequentially",
+        )
         self._vn_tendency_from_u_tendency = recipes.VnTendencyFromUTendency()
         self._vn_tendency = state.allocate(recipes.VnTendencyFromUTendency.Output, sizes)
 
     def run(self, input: Input, output: Output) -> Output:
         dt_seconds = self.dtime.total_seconds()
         component.copy_to_output(input, output)
-        # NOTE: temporary, replaced in part 05 (derived inputs), see `_diagnose`.
-        pstate = self._diagnose(input, output)
+        # dyn2phy: the physics state is `output`, which continues `input`, the `rho` only `input`
+        # has, and what the recipes the processes name derive from them
+        pstate = state.collect(
+            physics_state.PhysicsState,
+            output,
+            *self._resolution.provide(output),
+            rho=input.rho,
+            step_start=input.simulation_current_datetime - self.dtime,
+        )
         # NOTE: temporary, replaced in parts 07 (tendencies) and 08 (updates)
         self._zero_accumulators()
         for process, process_output in self._process_outputs.items():
@@ -84,26 +93,6 @@ class PhysicsDriver(component.Component["PhysicsDriver.Input", "PhysicsDriver.Ou
                 if (name := field_.quantity.standard_name) is not None:
                     fields[name] = field_
         return fields
-
-    # NOTE: temporary, replaced in part 05 (derived inputs): the processes declare the recipes
-    # on their `Input`, and `_diagnose` goes.
-    def _diagnose(self, input: Input, output: Output) -> physics_state.PhysicsState:
-        """
-        The physics state and the diagnostics derived from `input` into `output` (dyn2phy).
-
-        The physics state is `output`, which continues `input`, and the `rho` only `input` has;
-        the recipes write the temperature and u into `output`.
-        """
-        pstate = state.collect(
-            physics_state.PhysicsState,
-            output,
-            rho=input.rho,
-            step_start=input.simulation_current_datetime - self.dtime,
-        )
-        temperature, u = self._temperature_from_theta_exner, self._u_from_vn
-        temperature.run(state.collect(temperature.Input, pstate), state.collect(temperature.Output, pstate))
-        u.run(state.collect(u.Input, pstate), state.collect(u.Output, pstate))
-        return pstate
 
     # NOTE: temporary, replaced in parts 07 (tendencies) and 08 (updates): 07 keys the
     # accumulators by the tendency's parent quantity; 08 replaces `_zero_accumulators`,
@@ -128,7 +117,7 @@ class PhysicsDriver(component.Component["PhysicsDriver.Input", "PhysicsDriver.Ou
 
         The next process reads the advanced temperature, u and tracers (ICON AES `fc_xxx = 1`).
         """
-        targets: dict[type[quantity.Quantity], field.Field[Any, Any, Any]] = {
+        targets: dict[type[quantity.Quantity], field.Field[Any, Any, Any] | None] = {
             qty.TendencyOfTemperature: pstate.temperature,
             qty.TendencyOfU: pstate.u,
             qty.TendencyOfQv: pstate.qv,

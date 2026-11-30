@@ -1,12 +1,14 @@
 from __future__ import annotations
 
-from model_proposed.common import component, quantities as qty, state
+from typing import Annotated
+
+from model_proposed.common import component, quantities as qty, recipes, state
 import ops
 
 
 class Surface(component.Component["Surface.Input", "Surface.Output"]):
     class Input(state.State):
-        temperature: qty.Temperature.CellK
+        temperature: Annotated[qty.Temperature.CellK, state.derived_by(recipes.TemperatureFromThetaExner)]
 
     class Output(state.State):
         sensible_heat_flux: qty.SensibleHeatFlux.Cell

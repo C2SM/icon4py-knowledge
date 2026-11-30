@@ -374,3 +374,65 @@ is built by keyword. Nothing checks that two consumers derive a quantity the
 same way; 05 and 09. Counts unchanged.
 
 **Checks.** As 03, plus `test_a_recipe_derives_into_the_callers_buffers`.
+
+## 05 Derived inputs
+
+**Problem.** The composer knows which recipes its children need and runs them
+by hand: the physics driver derives temperature and u at entry whether or not a
+configured process reads them, and a process that starts reading a new
+diagnostic needs a matching line in its composer. Who needs what is written in
+two places, and nothing says which recipe a process expects its temperature to
+come from.
+
+**Adds.** `state.derived_by(recipe)`, `Annotated` metadata on an `Input` leaf:
+the composer derives the leaf with `recipe` unless it supplies it.
+
+```python
+class Input(state.State):
+    te: Annotated[qty.Temperature.CellK, state.derived_by(recipes.TemperatureFromThetaExner)]
+```
+
+The leaf's type is unchanged to mypy and the leaf stays required: a view built
+by hand without it is a `TypeError` and a mypy error, not a marker stored as a
+value (a leaf default, the alternative, needs `derived_by` typed `Any` and a
+runtime guard). `state.sources(cls)` reads the derived leaves back.
+`derivation.resolve(children, sizes, coupling=)` collects the recipes the
+children name, transitively, one per quantity at a place (the precision follows
+the place, part 03), and orders them dependency first. Two recipes for one
+quantity at a place, a recipe named on a leaf it does not produce, and a cycle
+are `InconsistentDerivation`. The `Resolution` allocates one output per provider
+once: the caller owns the buffers, and the resolution is the caller.
+`Resolution.provide(*supplied)` runs every provider once, each collecting from
+the supplied states and the outputs before it.
+
+The physics processes declare what they derive: muphys's `te`, surface's and
+tmx's `temperature` and tmx's `u`, and phy2dyn's `ExnerThetaFromTemperature`
+its `temperature`. The physics driver resolves its processes and the phy2dyn
+recipe once, with `coupling="the physics couples its processes sequentially"`,
+and at entry builds the physics state from its `output`, `rho` and what the
+resolution provides. `_diagnose` is gone, and so are `temperature` and `u` from
+the physics driver's `Output`: they live in the resolution's buffers, which the
+processes advance in place. Under sequential coupling the derived temperature a
+process reads is the one at entry advanced by the processes before it, so all
+processes must agree on its recipe: a process naming another recipe for
+temperature is refused, not silently given the temperature another recipe
+started. A process reading a quantity without `derived_by` takes whichever
+recipe the others named. Parallel coupling could allow one recipe per process,
+each from step-start values; that is the update schedule, part 08.
+
+The output is not a component yet, so it keeps running its recipes by hand
+(06). Whether two composites derive a quantity the same way is checked in 09.
+
+**Costs.** Framework 440 lines (+106): `derivation.py` 79, `state.py` +27.
+`model_proposed` 1316 (+102). A derived leaf is one `Annotated` longer. The
+providers run once per physics step whatever the processes' cadence: `u` is
+derived for tmx on steps tmx skips. Counts follow the config on the physics
+side: `u` is derived only when tmx is configured, so the prognostics row (muphys
+only) computes it 0 times instead of 4; `temperature` every physics step,
+phy2dyn reads it.
+
+**Checks.** As 04, plus `test_derived_by_is_annotated_metadata_on_the_declaration`,
+`test_resolve_allocates_the_providers_and_provide_runs_them`,
+`test_resolve_refuses_an_inconsistent_derivation` (with the coupling in the
+message), `test_resolve_refuses_a_cycle`, and the per-config counts in
+`test_equivalence.py`.
