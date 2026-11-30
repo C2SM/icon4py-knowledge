@@ -22,7 +22,7 @@ class SolveNonhydro(component.Component["SolveNonhydro.Input", "SolveNonhydro.Ou
         vn: field.Field[qty.VnOnEdgeK]
         exner: field.Field[qty.ExnerOnCellK]
         theta_v: field.Field[qty.ThetaVOnCellK]
-        vn_traj: field.Field[qty.VnOnEdgeK]
+        vn_traj: field.Field[qty.TimeMeanVnOnEdgeK]
         mass_flx_me: field.Field[qty.HorizontalMassFluxOnEdgeK]
         normal_wind_advective_tendency_predictor: field.Field[qty.NormalWindAdvectiveTendencyOnEdgeK]
         normal_wind_advective_tendency_corrector: field.Field[qty.NormalWindAdvectiveTendencyOnEdgeK]

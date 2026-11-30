@@ -53,9 +53,7 @@ class TracerConfig:
 class PrepAdvection(state.State):
     """The fluxes the dycore accumulates over the substeps for the tracer advection."""
 
-    # TODO(jcanton, msimberg): part 02 fix this. If vn_traj keeps sharing VnOnEdgeK with vn, `collect`
-    # either raises AmbiguousSource or quietly picks the wrong buffer.
-    vn_traj: field.Field[qty.VnOnEdgeK]
+    vn_traj: field.Field[qty.TimeMeanVnOnEdgeK]
     mass_flx_me: field.Field[qty.HorizontalMassFluxOnEdgeK]
 
 

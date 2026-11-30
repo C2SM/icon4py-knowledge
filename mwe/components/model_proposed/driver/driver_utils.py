@@ -8,13 +8,12 @@ from model_proposed.atmosphere.subgrid_scale_physics.muphys import component as 
 from model_proposed.atmosphere.subgrid_scale_physics.physics_driver import (
     physics_driver,
     physics_process,
-    physics_state,
     process_time_control,
 )
 from model_proposed.atmosphere.subgrid_scale_physics.surface import component as surface_component
 from model_proposed.atmosphere.subgrid_scale_physics.tmx import component as tmx_component
 from model_proposed.atmosphere.tracer_advection import tracer_advection
-from model_proposed.common import component, state
+from model_proposed.common import component
 from model_proposed.driver import driver_states
 import ops
 
@@ -38,23 +37,17 @@ def initialize_granules(
             window_end=ops.END,
         )
 
-    # NOTE: temporary, replaced in part 02 (collect): the process collects its component's
-    # `Input` by quantity, and the `collect_input` functions go.
-    def process[I: state.State, O: state.State](
-        component_: component.Component[I, O],
-        collect_input: Callable[[physics_state.PhysicsState], I],
-        interval: int,
-    ) -> physics_process.PhysicsProcess[Any, Any]:
-        return physics_process.PhysicsProcess(
-            component=component_, collect_input=collect_input, time_control=time_control(interval), sizes=ops.SIZES
-        )
-
-    available: dict[str, Callable[[int], physics_process.PhysicsProcess[Any, Any]]] = {
-        "muphys": lambda interval: process(muphys_component.Muphys(), muphys_component.collect_input, interval),
-        "surface": lambda interval: process(surface_component.Surface(), surface_component.collect_input, interval),
-        "tmx": lambda interval: process(tmx_component.Tmx(), tmx_component.collect_input, interval),
+    available: dict[str, Callable[[], component.Component[Any, Any]]] = {
+        "muphys": muphys_component.Muphys,
+        "surface": surface_component.Surface,
+        "tmx": tmx_component.Tmx,
     }
-    processes = [available[name](interval) for name, interval in process_intervals.items()]
+    processes = [
+        physics_process.PhysicsProcess(
+            component=available[name](), time_control=time_control(interval), sizes=ops.SIZES
+        )
+        for name, interval in process_intervals.items()
+    ]
     physics_granule = (
         physics_driver.PhysicsDriver(processes, dtime=model_time_variables.dtime, sizes=ops.SIZES)
         if processes

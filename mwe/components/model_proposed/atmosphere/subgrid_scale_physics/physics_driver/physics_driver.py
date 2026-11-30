@@ -51,15 +51,8 @@ class PhysicsDriver(component.Component["PhysicsDriver.Input", "PhysicsDriver.Ou
         self._process_outputs: dict[physics_process.PhysicsProcess[Any, Any], state.State] = {
             process: state.allocate(process.Output, sizes) for process in processes
         }
-        # NOTE: temporary, replaced in part 02 (collect): goes with the physics state.
-        self._computed_by_processes: dict[type[quantity.Quantity], field.Field[Any]] = {}
-        for process_output in self._process_outputs.values():
-            for name, field_ in state.fields(process_output).items():
-                if field_.quantity in physics_state.COMPUTED_BY_PROCESSES:
-                    if field_.quantity in self._computed_by_processes:
-                        raise ValueError(f"Duplicate output: '{name}' is computed by more than one physics process.")
-                    self._computed_by_processes[field_.quantity] = field_
-        self._state_leaves = {q: name for name, q in state.leaf_quantities(physics_state.PhysicsState).items()}
+        for process in processes:
+            process.sources = tuple(o for p, o in self._process_outputs.items() if p is not process)
         # NOTE: temporary, replaced in parts 07 (tendencies) and 08 (updates)
         self.accumulators: dict[type[quantity.Quantity], field.Field[Any]] = {}
         self._vn_tendency = ops.field(ops.EDGE_K)
@@ -94,19 +87,12 @@ class PhysicsDriver(component.Component["PhysicsDriver.Input", "PhysicsDriver.Ou
         """
         The physics state and the diagnostics derived from `input` into `output` (dyn2phy).
 
-        The fields the processes advance (the tracers and the diagnostics) are the ones of
-        `output`, which continues `input`; the others are read only and stay the ones of `input`.
+        The physics state is `output`, which continues `input`, and the `rho` only `input` has.
         """
-        pstate = physics_state.PhysicsState(
-            vn=input.vn,
-            exner=input.exner,
-            theta_v=input.theta_v,
+        pstate = state.collect(
+            physics_state.PhysicsState,
+            output,
             rho=input.rho,
-            qv=field.require(output.qv, "qv"),
-            qc=field.require(output.qc, "qc"),
-            temperature=output.temperature,
-            u=output.u,
-            **{self._state_leaves[q]: f for q, f in self._computed_by_processes.items()},
             step_start=input.simulation_current_datetime - self.dtime,
         )
         ops.compute_temperature(pstate.theta_v, pstate.exner, pstate.temperature)

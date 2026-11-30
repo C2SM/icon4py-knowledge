@@ -71,9 +71,3 @@ def zeros[Q: quantity.Quantity](quantity_: type[Q], sizes: Mapping[gtx.Dimension
     domain = {dim: sizes[dim] for dim in quantity_.dims}
     return Field(quantity_, gtx.zeros(domain, dtype=_dtype(quantity_)))
 
-
-def require[Q: quantity.Quantity](field_: Field[Q] | None, name: str) -> Field[Q]:
-    """The optional leaf `name`, which the caller needs present."""
-    if field_ is None:
-        raise ValueError(f"Missing field: '{name}' is required, but the state lacks it.")
-    return field_

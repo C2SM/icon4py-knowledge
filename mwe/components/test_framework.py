@@ -110,6 +110,25 @@ def test_allocate_makes_one_field_per_pair_member() -> None:
     assert state.fields(paired) == {}
 
 
+def test_collect_picks_leaves_by_quantity() -> None:
+    pressure, salt = field.zeros(Pressure, SIZES), field.zeros(Salt, SIZES)
+    column = Column(pressure=pressure, salt=salt, dtime=1.0)
+    halve_input = Halve.Input(pressure=pressure)
+    # from two states, the same buffer twice
+    collected = state.collect(Column, halve_input, column, dtime=2.0)
+    assert collected.pressure is pressure and collected.salt is salt and collected.dtime == 2.0
+    # a keyword wins over the pool
+    other = field.zeros(Pressure, SIZES)
+    assert state.collect(Halve.Input, column, pressure=other).pressure is other
+    # an optional leaf without a source is None, a None leaf is not a source
+    assert state.collect(Column, halve_input, dtime=1.0).salt is None
+    assert state.collect(Column, Column(pressure=pressure, dtime=1.0), column, dtime=1.0).salt is salt
+    with pytest.raises(state.MissingInput):
+        state.collect(Halve.Input)
+    with pytest.raises(state.AmbiguousSource):
+        state.collect(Halve.Input, column, Halve.Input(pressure=other))
+
+
 # what mypy checks: a quantity mismatch is a type error. Each
 # ignore below is required (strict mode reports an unused one), so the suite
 # type-checking is the test.

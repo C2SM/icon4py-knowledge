@@ -187,3 +187,73 @@ matrix as pytest, with the call counts); `test_framework.py` (8 unit tests and
 `static_checks`, a block of quantity mismatches under `# type: ignore` that
 mypy must flag: strict mode reports an unused ignore); `mypy --strict`;
 `ruff check`.
+
+## 02 Collect
+
+**Problem.** Every view is spelled out by keyword at the call site: ten lines
+for the dycore's `Output` in the driver, the same leaves again for diffusion,
+advection and the physics, a `collect_input` function per physics process
+plus the generic `PhysicsProcess` to pair it with the right component, and a
+physics state whose surface-flux leaf and `COMPUTED_BY_PROCESSES` table exist
+only so that tmx can read what surface computed. A leaf renamed in a `State`
+means editing every call site, and the same wiring is written once per
+consumer.
+
+**Adds.** `state.collect(cls, *states, **plain)`: one leaf per `Field`
+declaration of `cls`, picked from the given states by quantity; plain leaves
+by keyword, and a field given by keyword wins over the pool. Pointer selection
+only, never computes. A `None` leaf of a state is not a source. A required
+leaf without a source is `MissingInput`, an optional one is `None`.
+`AmbiguousSource` fires when a leaf asks for a quantity with two different
+buffers in the pool (the same buffer twice is fine, so a state passed as both
+input and output of an in-place component collects). Composers now pass
+states, not leaves:
+
+```python
+self.granules.diffusion.run(
+    state.collect(diffusion.Diffusion.Input, prognostic_states.next, dtime=dtime),
+    state.collect(diffusion.Diffusion.Output, prognostic_states.next),
+)
+```
+
+The driver's five hand-written view builders are gone. Each physics process
+collects its component's `Input` from the physics state and the other
+processes' outputs (`PhysicsProcess.sources`, set by the physics driver once it
+has allocated them), so the `collect_input` functions go, the surface flux leaf
+leaves `PhysicsState`, and `COMPUTED_BY_PROCESSES` goes: tmx finds the surface
+flux in the surface output by its quantity. `_diagnose` builds the physics
+state with `collect` from the driver's `output`, which continues `input`, and
+the `rho` only `input` has.
+
+`vn_traj` gets its own quantity, `TimeMeanVnOnEdgeK`: it lives next to `vn` in
+the dycore's `Output`, so with a shared `VnOnEdgeK` neither leaf could be
+collected. This reverses ADR 0004's rule that a time-averaged variant of a
+quantity at the same place reuses the tag.
+
+The physics state stays. With sequential coupling a process reads the
+advanced temperature, u and tracers of the driver's `output` and the `rho` of
+its `input`, and `input` and `output` have distinct buffers whenever the caller
+passes them (the tests): a pool of both would be ambiguous. `PhysicsState` is
+that pool, built once per step, as ICON's dyn2phy. icon4py's NOTE "a generic
+`TimeGatedComponent`, once the physics state goes" does not apply; whether
+`PhysicsProcess` becomes generic is left for when something outside the
+physics is time gated.
+
+**Costs.** Framework 282 lines (+29). `model_proposed` 1079 (-95):
+`driver.py` 159 (was 228), the physics driver package 210 (was 232). Wiring
+errors at a composer call site move from mypy to runtime (`MissingInput`, the
+dataclass's `TypeError` for a plain leaf), and mypy no longer pairs a process
+with its input. Two leaves of one quantity in one state cannot be collected:
+the dycore's `Output` names both members of the advective tendency pair, so
+the driver passes them by keyword. Scalars stay plain leaves, passed by
+keyword. `field.require` goes, unused. Counts unchanged.
+
+In icon4py, tmx's internal `TmxSurfaceFluxState` copies six of the eight
+leaves of the surface output into the bundle its inner computation takes.
+`Tmx.Input` already declares the six fluxes by quantity, so the bundle goes
+when the inner computation reads them off the input; that is the "two
+conventions" question (dataclass bundles or keyword fields), not this part's.
+
+**Checks.** As 01, plus `test_collect_picks_leaves_by_quantity` (pick from two
+states, the same buffer twice, keyword wins, an optional leaf without a source,
+a `None` leaf not being a source, `MissingInput`, `AmbiguousSource`).
