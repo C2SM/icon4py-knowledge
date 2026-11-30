@@ -389,6 +389,8 @@ source too), and the new per-config counts in `test_equivalence.py`.
 
 ## 07 Tendencies
 
+**on hold**: the accumulators are keyed for the parallel update, and the physics on icon4py main is sequential (C2SM/icon4py#1526).
+
 **Problem.** A tendency is a quantity declared by hand: four tags with their
 units typed in (`TendencyOfTemperature`, `K s-1`) and nothing linking
 `TendencyOfTemperature` to `Temperature`. The physics driver sums tendencies
