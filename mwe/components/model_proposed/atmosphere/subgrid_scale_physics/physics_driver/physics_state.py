@@ -2,7 +2,7 @@
 
 import datetime
 
-from model_proposed.common import field, quantities as qty, state
+from model_proposed.common import quantities as qty, state
 
 
 class PhysicsState(state.State):
@@ -16,12 +16,12 @@ class PhysicsState(state.State):
     processes' outputs; its time control reads `step_start`.
     """
 
-    vn: field.Field[qty.VnOnEdgeK]
-    exner: field.Field[qty.ExnerOnCellK]
-    theta_v: field.Field[qty.ThetaVOnCellK]
-    rho: field.Field[qty.RhoOnCellK]
-    qv: field.Field[qty.QvOnCellK]
-    qc: field.Field[qty.QcOnCellK]
-    temperature: field.Field[qty.TemperatureOnCellK]
-    u: field.Field[qty.UOnCellK]
+    vn: qty.Vn.EdgeK
+    exner: qty.Exner.CellK
+    theta_v: qty.ThetaV.CellK
+    rho: qty.Rho.CellK
+    qv: qty.Qv.CellK
+    qc: qty.Qc.CellK
+    temperature: qty.Temperature.CellK
+    u: qty.U.CellK
     step_start: datetime.datetime

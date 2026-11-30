@@ -17,7 +17,7 @@ class DiagnosticsComputer:
         prognostic_state: states.PrognosticState,
         diagnostic_state: states.Diagnostics,
         variables: Collection[str],
-    ) -> dict[str, field.Field[Any]]:
+    ) -> dict[str, field.Field[Any, Any, Any]]:
         requested = frozenset(variables)
         assert requested <= self._variables
         if diagnostic_state.temperature.quantity.standard_name in requested:

@@ -1,20 +1,20 @@
 from __future__ import annotations
 
-from model_proposed.common import component, field, quantities as qty, state
+from model_proposed.common import component, quantities as qty, state
 import ops
 
 
 class Muphys(component.Component["Muphys.Input", "Muphys.Output"]):
     class Input(state.State):
-        te: field.Field[qty.TemperatureOnCellK]
-        qv: field.Field[qty.QvOnCellK]
-        qc: field.Field[qty.QcOnCellK]
+        te: qty.Temperature.CellK
+        qv: qty.Qv.CellK
+        qc: qty.Qc.CellK
 
     class Output(state.State):
-        tend_temperature: field.Field[qty.TendencyOfTemperatureOnCellK]
-        tend_qv: field.Field[qty.TendencyOfQvOnCellK]
-        tend_qc: field.Field[qty.TendencyOfQcOnCellK]
-        pflx: field.Field[qty.PrecipitationFluxOnCellK]
+        tend_temperature: qty.TendencyOfTemperature.CellK
+        tend_qv: qty.TendencyOfQv.CellK
+        tend_qc: qty.TendencyOfQc.CellK
+        pflx: qty.PrecipitationFlux.CellK
 
     def run(self, input: Input, output: Output) -> Output:
         ops.muphys(

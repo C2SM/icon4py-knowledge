@@ -19,7 +19,7 @@ def standard_names(cls: type[state.State]) -> dict[str, str]:
     }
 
 
-def by_standard_name(some_state: state.State) -> dict[str, field.Field[Any]]:
+def by_standard_name(some_state: state.State) -> dict[str, field.Field[Any, Any, Any]]:
     """The present leaves of a state that have a standard name, by that name."""
     return {
         name: field_

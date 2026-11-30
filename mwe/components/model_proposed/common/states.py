@@ -7,17 +7,17 @@ from typing import Final
 
 import icon4py.model.common.utils as common_utils
 
-from model_proposed.common import field, quantities as qty, state
+from model_proposed.common import quantities as qty, state
 
 
 class PrognosticState(state.State):
     """ICON's t_nh_prog without the tracers: advanced once per dynamics substep."""
 
-    rho: field.Field[qty.RhoOnCellK]
-    w: field.Field[qty.WOnCellK]
-    vn: field.Field[qty.VnOnEdgeK]
-    exner: field.Field[qty.ExnerOnCellK]
-    theta_v: field.Field[qty.ThetaVOnCellK]
+    rho: qty.Rho.CellK
+    w: qty.W.CellK
+    vn: qty.Vn.EdgeK
+    exner: qty.Exner.CellK
+    theta_v: qty.ThetaV.CellK
 
 
 class TracerState(state.State):
@@ -27,8 +27,8 @@ class TracerState(state.State):
     The leaves are optional: `TracerConfig` says which tracers are active, the others are None.
     """
 
-    qv: field.Field[qty.QvOnCellK] | None = None
-    qc: field.Field[qty.QcOnCellK] | None = None
+    qv: qty.Qv.CellK | None = None
+    qc: qty.Qc.CellK | None = None
 
 
 TRACERS: Final[tuple[str, ...]] = ("qv", "qc")
@@ -53,8 +53,8 @@ class TracerConfig:
 class PrepAdvection(state.State):
     """The fluxes the dycore accumulates over the substeps for the tracer advection."""
 
-    vn_traj: field.Field[qty.TimeMeanVnOnEdgeK]
-    mass_flx_me: field.Field[qty.HorizontalMassFluxOnEdgeK]
+    vn_traj: qty.TimeMeanVn.EdgeK
+    mass_flx_me: qty.HorizontalMassFlux.EdgeK
 
 
 class DycoreDiagnostics(state.State):
@@ -65,15 +65,15 @@ class DycoreDiagnostics(state.State):
     """
 
     normal_wind_advective_tendency: common_utils.PredictorCorrectorPair[
-        field.Field[qty.NormalWindAdvectiveTendencyOnEdgeK]
+        qty.NormalWindAdvectiveTendency.EdgeK
     ]
     """Declared as ddt_vn_apc_pc in ICON."""
-    theta_v_at_cells_on_half_levels: field.Field[qty.ThetaVOnCellKHalf]
+    theta_v_at_cells_on_half_levels: qty.ThetaV.CellKHalf
     """Declared as theta_v_ic in ICON."""
 
 
 class Diagnostics(state.State):
     """ICON's t_nh_diag fields the physics reads and the output writes."""
 
-    temperature: field.Field[qty.TemperatureOnCellK]
-    u: field.Field[qty.UOnCellK]
+    temperature: qty.Temperature.CellK
+    u: qty.U.CellK

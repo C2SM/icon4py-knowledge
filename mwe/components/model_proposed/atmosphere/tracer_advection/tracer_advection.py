@@ -1,20 +1,20 @@
 from __future__ import annotations
 
-from model_proposed.common import component, field, quantities as qty, state, states
+from model_proposed.common import component, quantities as qty, state, states
 import ops
 
 
 class Advection(component.Component["Advection.Input", "Advection.Output"]):
     class Input(state.State):
-        qv: field.Field[qty.QvOnCellK] | None = None
-        qc: field.Field[qty.QcOnCellK] | None = None
-        vn_traj: field.Field[qty.TimeMeanVnOnEdgeK]
-        mass_flx_me: field.Field[qty.HorizontalMassFluxOnEdgeK]
+        qv: qty.Qv.CellK | None = None
+        qc: qty.Qc.CellK | None = None
+        vn_traj: qty.TimeMeanVn.EdgeK
+        mass_flx_me: qty.HorizontalMassFlux.EdgeK
         dtime: float
 
     class Output(state.State):
-        qv: field.Field[qty.QvOnCellK] | None = None
-        qc: field.Field[qty.QcOnCellK] | None = None
+        qv: qty.Qv.CellK | None = None
+        qc: qty.Qc.CellK | None = None
 
     def run(self, input: Input, output: Output) -> Output:
         for name in states.TRACERS:

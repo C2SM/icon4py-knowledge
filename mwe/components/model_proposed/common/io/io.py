@@ -13,6 +13,6 @@ class IOMonitor:
     def variables_at_capture_time(self) -> list[str]:
         return self._variables
 
-    def store(self, state: dict[str, field.Field[Any]], model_time: datetime.datetime) -> None:
+    def store(self, state: dict[str, field.Field[Any, Any, Any]], model_time: datetime.datetime) -> None:
         for name, field_ in state.items():
             self.dataset.append((model_time, name, ops.arr(field_).copy()))
