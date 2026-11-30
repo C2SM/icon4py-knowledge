@@ -314,6 +314,8 @@ derive a quantity the same way; later part.
 
 ## 05 Derived inputs
 
+**on hold**: the same buffer ownership question as 04, and `Decl.source` needs a new home since C2SM/icon4py#1510 removed `Decl`.
+
 **Problem.** The composer knows which recipes its children need and calls them
 by hand: the physics driver instantiates `TemperatureFromThetaExner` and
 `UFromVn` whether or not a configured process reads them, the driver does the
