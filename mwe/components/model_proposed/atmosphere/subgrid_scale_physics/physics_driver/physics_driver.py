@@ -7,7 +7,7 @@ from typing import Any
 import gt4py.next as gtx
 
 from model_proposed.atmosphere.subgrid_scale_physics.physics_driver import physics_process, physics_state
-from model_proposed.common import component, field, quantities as qty, quantity, state
+from model_proposed.common import component, field, quantities as qty, quantity, recipes, state
 import ops
 
 
@@ -55,12 +55,16 @@ class PhysicsDriver(component.Component["PhysicsDriver.Input", "PhysicsDriver.Ou
             process.sources = tuple(o for p, o in self._process_outputs.items() if p is not process)
         # NOTE: temporary, replaced in parts 07 (tendencies) and 08 (updates)
         self.accumulators: dict[type[quantity.Quantity], field.Field[Any, Any, Any]] = {}
-        self._vn_tendency = ops.field(ops.EDGE_K)
+        self._temperature_from_theta_exner = recipes.TemperatureFromThetaExner()
+        self._u_from_vn = recipes.UFromVn()
+        self._exner_theta_from_temperature = recipes.ExnerThetaFromTemperature()
+        self._vn_tendency_from_u_tendency = recipes.VnTendencyFromUTendency()
+        self._vn_tendency = state.allocate(recipes.VnTendencyFromUTendency.Output, sizes)
 
     def run(self, input: Input, output: Output) -> Output:
         dt_seconds = self.dtime.total_seconds()
         component.copy_to_output(input, output)
-        # NOTE: temporary, replaced in parts 04 (recipes) and 05 (derived inputs), see `_diagnose`.
+        # NOTE: temporary, replaced in part 05 (derived inputs), see `_diagnose`.
         pstate = self._diagnose(input, output)
         # NOTE: temporary, replaced in parts 07 (tendencies) and 08 (updates)
         self._zero_accumulators()
@@ -81,13 +85,14 @@ class PhysicsDriver(component.Component["PhysicsDriver.Input", "PhysicsDriver.Ou
                     fields[name] = field_
         return fields
 
-    # NOTE: temporary, replaced in parts 04 (recipes) and 05 (derived inputs): the
-    # diagnostics become recipes, which the processes define on their `Input`, and `_diagnose` goes.
+    # NOTE: temporary, replaced in part 05 (derived inputs): the processes declare the recipes
+    # on their `Input`, and `_diagnose` goes.
     def _diagnose(self, input: Input, output: Output) -> physics_state.PhysicsState:
         """
         The physics state and the diagnostics derived from `input` into `output` (dyn2phy).
 
-        The physics state is `output`, which continues `input`, and the `rho` only `input` has.
+        The physics state is `output`, which continues `input`, and the `rho` only `input` has;
+        the recipes write the temperature and u into `output`.
         """
         pstate = state.collect(
             physics_state.PhysicsState,
@@ -95,8 +100,9 @@ class PhysicsDriver(component.Component["PhysicsDriver.Input", "PhysicsDriver.Ou
             rho=input.rho,
             step_start=input.simulation_current_datetime - self.dtime,
         )
-        ops.compute_temperature(pstate.theta_v, pstate.exner, pstate.temperature)
-        ops.edge_2_cell_vector_rbf_interpolation(pstate.vn, pstate.u)
+        temperature, u = self._temperature_from_theta_exner, self._u_from_vn
+        temperature.run(state.collect(temperature.Input, pstate), state.collect(temperature.Output, pstate))
+        u.run(state.collect(u.Input, pstate), state.collect(u.Output, pstate))
         return pstate
 
     # NOTE: temporary, replaced in parts 07 (tendencies) and 08 (updates): 07 keys the
@@ -135,7 +141,11 @@ class PhysicsDriver(component.Component["PhysicsDriver.Input", "PhysicsDriver.Ou
 
     def _update_prognostics(self, pstate: physics_state.PhysicsState, dt_seconds: float, output: Output) -> None:
         """Exner, theta_v and vn into `output`, once (phy2dyn)."""
-        ops.update_exner_and_theta_v(pstate.temperature, pstate.exner, pstate.theta_v, output.exner, output.theta_v)
+        exner_theta = self._exner_theta_from_temperature
+        exner_theta.run(state.collect(exner_theta.Input, pstate), state.collect(exner_theta.Output, output))
         if (tend_u := self.accumulators.get(qty.TendencyOfU)) is not None:
-            ops.compute_vn_from_uv(tend_u, self._vn_tendency)
-            ops.apply_tendency(output.vn, self._vn_tendency, dt_seconds)
+            # the sum is a bare field, not a state: its view is built by keyword
+            self._vn_tendency_from_u_tendency.run(
+                recipes.VnTendencyFromUTendency.Input(tend_u=tend_u), self._vn_tendency
+            )
+            ops.apply_tendency(output.vn, self._vn_tendency.tend_vn, dt_seconds)
