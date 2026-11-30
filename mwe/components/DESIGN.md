@@ -477,6 +477,8 @@ declarations either way, different owner of the schedule.
 
 ## 09 Composition and Plan
 
+**on hold**: depends on the providers of 04 and 05 and the updates of 08.
+
 **Problem.** The composer calls three things per child: provide, collect, run.
 Providers run eagerly once per pass whether or not the child that needs them
 runs: `u` is derived for tmx on steps tmx is inactive. Two composites deriving
