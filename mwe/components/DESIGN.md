@@ -420,6 +420,8 @@ in `static_checks`.
 
 ## 08 Updates declared on the process
 
+**on hold**: designed for the parallel update, and the physics on icon4py main is sequential (C2SM/icon4py#1526).
+
 **Problem.** A process emits tendencies and the composer knows what to do with
 them: `_apply` says by hand that the qv sum lands on qv, that the temperature
 sum lands on the derived temperature and is followed by the exner/theta_v
@@ -452,6 +454,14 @@ does, in place where the composer aliased, in the provider's buffer for a
 quantity the composite does not output (temperature), the rest carried; then
 the hooks, once. `_zero_accumulators`, `_accumulate` and `_apply` are gone
 from the physics driver, the last of the four methods 01 named.
+
+Known bug, not fixed: when `output` is not aliased to `input`, the hooks read
+stale values. The carry skips the hook-written leaves (`exner`, `theta_v`), and
+the hooks collect their `Input` from `output` (framework.py:539, :547), so
+`ExnerThetaFromTemperature` reads whatever the `exner` and `theta_v` buffers of
+`output` held before the call. `run.py` always aliases, so no test sees it. Fix:
+collect the hooks' input leaves that are not updated from `input`, or carry
+every leaf before the hooks run.
 
 Parallel update is the composer's schedule: tendencies summed over processes,
 applied once, hooks once (`theta_v, exner <- EOS(T + dt sum(tend_T))`, as
