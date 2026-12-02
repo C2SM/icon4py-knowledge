@@ -455,6 +455,14 @@ quantity the composite does not output (temperature), the rest carried; then
 the hooks, once. `_zero_accumulators`, `_accumulate` and `_apply` are gone
 from the physics driver, the last of the four methods 01 named.
 
+Known bug, not fixed: when `output` is not aliased to `input`, the hooks read
+stale values. The carry skips the hook-written leaves (`exner`, `theta_v`), and
+the hooks collect their `Input` from `output` (framework.py:539, :547), so
+`ExnerThetaFromTemperature` reads whatever the `exner` and `theta_v` buffers of
+`output` held before the call. `run.py` always aliases, so no test sees it. Fix:
+collect the hooks' input leaves that are not updated from `input`, or carry
+every leaf before the hooks run.
+
 Parallel update is the composer's schedule: tendencies summed over processes,
 applied once, hooks once (`theta_v, exner <- EOS(T + dt sum(tend_T))`, as
 `ApplyToPrognostic` does; the EOS is nonlinear, so per-process application
